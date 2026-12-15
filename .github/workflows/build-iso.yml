@@ -1,0 +1,82 @@
+name: Build CrystOS Bootable ISO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout CrystOS UI
+        uses: actions/checkout@v4
+
+      - name: Build React Frontend
+        run: |
+          npm install
+          npm run build
+
+      - name: Install ISO Build Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build
+
+      - name: Configure & Build Debian Live ISO
+        run: |
+          mkdir iso-build && cd iso-build
+          lb config --distribution bookworm --architectures amd64 \
+            --binary-images iso-hybrid \
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --bootappend-live "boot=live components quiet splash autologin"
+
+          # Include kernel, Wi-Fi/GPU firmware, Wayland kiosk, Chromium, and simple Python web server
+          mkdir -p config/package-lists
+          cat << 'EOF' > config/package-lists/crystos.list.chroot
+          linux-image-amd64
+          firmware-linux-nonfree
+          network-manager
+          cage
+          chromium
+          python3
+          xwayland
+          EOF
+
+          # Copy your built CrystOS React app into the OS image
+          mkdir -p config/includes.chroot/opt/crystos
+          cp -r ../dist/* config/includes.chroot/opt/crystos/
+
+          # Auto-start CrystOS web server & full-screen kiosk on boot
+          mkdir -p config/includes.chroot/etc/systemd/system
+          cat << 'EOF' > config/includes.chroot/etc/systemd/system/crystos-web.service
+          [Unit]
+          Description=CrystOS Desktop Server
+          After=network.target
+
+          [Service]
+          ExecStart=/usr/bin/python3 -m http.server 3001 --directory /opt/crystos
+          Restart=always
+
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+
+          mkdir -p config/includes.chroot/etc/systemd/system/multi-user.target.wants
+          ln -s /etc/systemd/system/crystos-web.service config/includes.chroot/etc/systemd/system/multi-user.target.wants/crystos-web.service
+
+          # Launch full-screen browser kiosk automatically on user login
+          mkdir -p config/includes.chroot/etc/skel
+          cat << 'EOF' > config/includes.chroot/etc/skel/.profile
+          if [ -z "$DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
+            sleep 2
+            exec cage -- chromium --kiosk --noerrdialogs --disable-infobars http://localhost:3001
+          fi
+          EOF
+
+          sudo lb build
+
+      - name: Upload Bootable ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: CrystOS-x86_64-ISO
+          path: iso-build/*.iso
