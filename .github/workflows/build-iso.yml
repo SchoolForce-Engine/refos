@@ -30,7 +30,9 @@ jobs:
       - name: Configure & Build Debian Live ISO
         run: |
           mkdir iso-build && cd iso-build
-          lb config --distribution bookworm --architectures amd64 \
+          lb config --mode debian \
+            --distribution bookworm \
+            --architectures amd64 \
             --binary-images iso-hybrid \
             --mirror-bootstrap "http://debian.org" \
             --mirror-chroot "http://debian.org" \
