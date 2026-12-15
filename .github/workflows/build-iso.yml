@@ -13,12 +13,15 @@ jobs:
       options: --privileged
 
     steps:
-      - name: Install Base Tools & Node.js 24
+      - name: Install Base Tools
         run: |
           apt-get update
-          apt-get install -y curl ca-certificates gnupg git live-build
-          curl -fsSL https://nodesource.com | bash -
-          apt-get install -y nodejs
+          apt-get install -y curl ca-certificates gnupg git live-build xz-utils
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
 
       - name: Checkout Repository
         uses: actions/checkout@v4
